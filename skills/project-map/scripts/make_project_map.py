@@ -4,6 +4,15 @@
 Run from the project's top folder:
 
     python3 make_project_map.py [--root DIR] [--log NOTES.md] [--entry index.html] [--quiet]
+    python3 make_project_map.py --find WORD [WORD ...]   notes and log headings that have ALL the words, in full
+    python3 make_project_map.py --line N [N ...]         those lines of PROJECT-MAP.md in full
+    python3 make_project_map.py --full                   the whole map, however large
+
+By default it prints a BRIEF map, so the cost of reading it stays flat as the
+standing notes grow: notes above the line that starts with CORE_END are printed
+(long lines capped), every note after it is shown as one index line
+`L<line> first words`, and only the newest log headings are listed. Nothing is
+ever removed from PROJECT-MAP.md itself.
 
 It keeps everything above the AUTO marker in PROJECT-MAP.md (the standing
 notes, edited by hand) and rewrites everything below it from the files on disk.
@@ -19,6 +28,8 @@ MARK = "<!-- AUTO SNAPSHOT BELOW. Rewritten by make_project_map.py. Do not edit 
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build",
              ".next", ".cache", ".idea", ".vscode", "target"}
 MAX_FILES = 200000  # stop walking very large trees
+CORE_END = "**Watch out for**"  # standing notes from this line on are indexed, not printed
+CAP_CORE, CAP_RULE, CAP_NOTE, LOG_KEEP = 320, 220, 84, 25
 
 
 def size(n):
@@ -140,25 +151,92 @@ def snapshot(root, entry, log):
     return "\n".join(L).rstrip() + "\n"
 
 
+def cap(s, n, ln):
+    if len(s) <= n:
+        return s
+    return s[:n].rstrip() + " ... [+%d chars: --line %d]" % (len(s) - n, ln)
+
+
+def brief(out):
+    """The map as printed by default: same facts, long or late notes shown as one searchable line."""
+    head, snap = out.split(MARK, 1)
+    L, idx, core = [], [], True
+    for i, l in enumerate(head.rstrip().split("\n"), 1):
+        if l.startswith(CORE_END):
+            core = False
+        if core:
+            L.append(cap(l, CAP_CORE, i))
+        elif l.startswith("**"):
+            idx.append("L%d %s" % (i, cap(l, CAP_RULE, i)))
+        elif l.startswith("- "):
+            idx.append("L%d %s" % (i, l[2:2 + CAP_NOTE]))
+    if idx:
+        L += ["", "## Notes index (%d notes, kept in full in %s)" % (len(idx), MAP_NAME), "",
+              "Each entry is `L<line> first words`: a rule or a trap already hit. BEFORE changing an area, read its "
+              "notes in full with `--find <word> [<word>]` (all words must match; log headings are searched too) "
+              "or `--line N [N]`. Do not print the whole map.", ""] + idx
+    L.append("")
+    entries, in_log = [], False
+    for l in snap.strip("\n").split("\n"):
+        if l.startswith("#"):
+            in_log = l.startswith("### Index of ")
+        if in_log and re.match(r"- \d+: ", l):
+            entries.append(l)
+            continue
+        L.append(l)
+    if len(entries) > LOG_KEEP:
+        L.append("(%d older headings not shown; `--find <word>` searches all of them. Newest %d:)" % (
+            len(entries) - LOG_KEEP, LOG_KEEP))
+        L.append("")
+    L += entries[-LOG_KEEP:]
+    return "\n".join(L).rstrip() + "\n"
+
+
+def lookup(text, find, line):
+    """--find and --line: print matching lines of the saved map in full."""
+    lines = text.split("\n")
+    if line:
+        return "\n\n".join("L%d %s" % (n, lines[n - 1]) for n in line if 1 <= n <= len(lines)) + "\n"
+    words = [w.lower() for w in find]
+    out = ["L%d %s" % (i + 1, l) for i, l in enumerate(lines)
+           if l.strip() and all(w in l.lower() for w in words)]
+    if not out:
+        return "No note or log heading has all of: %s. Try one word, or a shorter form of it.\n" % " ".join(find)
+    return "%d matches. A log heading starts with its line number in the log file.\n\n" % len(out) + "\n\n".join(out) + "\n"
+
+
 def main():
-    ap = argparse.ArgumentParser(description="Refresh and print PROJECT-MAP.md")
+    ap = argparse.ArgumentParser(description="Refresh and print PROJECT-MAP.md (brief form by default)")
     ap.add_argument("--root", default=".", help="project folder (default: current folder)")
     ap.add_argument("--entry", default="index.html", help="entry page to check for missing scripts and stylesheets")
     ap.add_argument("--log", default="", help="a long notes or change-log file whose '## ' headings should be indexed")
     ap.add_argument("--quiet", action="store_true", help="write the map without printing it")
+    ap.add_argument("--full", action="store_true", help="print the whole map instead of the brief form")
+    ap.add_argument("--find", nargs="+", metavar="WORD", help="print every saved note and log heading containing all the words")
+    ap.add_argument("--line", nargs="+", type=int, metavar="N", help="print these lines of the saved map in full")
     a = ap.parse_args()
     root = os.path.abspath(a.root)
     path = os.path.join(root, MAP_NAME)
     notes = ""
     if os.path.exists(path):
-        notes = open(path, encoding="utf-8").read().split(MARK)[0].rstrip()
+        text = open(path, encoding="utf-8").read()
+        if a.find or a.line:
+            sys.stdout.write(lookup(text, a.find, a.line))
+            return
+        notes = text.split(MARK)[0].rstrip()
     if not notes:
-        notes = "# Project map: %s\n\n## Standing notes\n\n(none yet)" % os.path.basename(root)
+        notes = ("# Project map: %s\n\n## Standing notes\n\n(core notes: what it is, where things are, how it runs, "
+                 "what must not be touched, how changes are made, tests)\n\n%s\n- (one line per rule or trap, "
+                 "starting with a short searchable label)" % (os.path.basename(root), CORE_END))
     out = notes + "\n\n" + MARK + "\n\n" + snapshot(root, a.entry, a.log)
     with open(path, "w", encoding="utf-8") as f:
         f.write(out)
-    if not a.quiet:
-        sys.stdout.write(out)
+    if a.quiet:
+        return
+    try:
+        sys.stdout.write(out if a.full else brief(out))
+    except BrokenPipeError:
+        pass
 
 
 if __name__ == "__main__":
