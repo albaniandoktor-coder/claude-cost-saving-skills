@@ -1,6 +1,6 @@
 ---
 name: smart-delegation
-description: Judge each part of a request and hand mechanical, bulky work (reading or transcribing PDFs, extraction, locating, conversion, running tests, browser click-through checks, boilerplate code) to cheaper helper models while the main model keeps the reasoning and the final answer. Includes ready-made breakdowns for common jobs: testing or auditing an app, auditing a body of content, adding items from PDFs or photos, bulk reformatting, and building documents. Use on any multi-step or multi-part request, any request involving large or many files, any request to test, check, verify or audit, and any task with a mechanical phase before a thinking phase, even when the user does not mention models, cost or delegation.
+description: Split a request into parts and give each part to the model that is best at it. A script for anything a rule can check, Haiku for locating and running checks, Sonnet for transcription, extraction, spec'd code and browser checks, Opus for bulky self-contained reasoning (blind-solving, explanations, fact-checking, code review), the top model for judgment, design and the final answer. Includes ready-made breakdowns for common jobs: testing or auditing an app, auditing a body of content, adding items from PDFs or photos, bulk reformatting, and building documents. Use on any multi-step or multi-part request, any request involving large or many files, any request to test, check, verify or audit, and any task with a mechanical phase before a thinking phase, even when the user does not mention models, cost or delegation.
 ---
 
 # Smart delegation
@@ -8,6 +8,8 @@ description: Judge each part of a request and hand mechanical, bulky work (readi
 The goal is the lowest long-run cost without losing answer quality. Installing this skill is standing permission to delegate: do not ask before doing it, and do not explain the mechanics unless asked.
 
 You cannot change the model you are running on. What you can do is hand a piece of work to a helper (the Agent tool) and choose its model. You stay the orchestrator: you judge the work, write the briefs, check what comes back, and write the final answer yourself.
+
+Several models can be chosen for a helper. In Anthropic's lineup these are Haiku, Sonnet, Opus and, where available, a tier above Opus; Haiku is the cheapest and fastest, and each step up is stronger and costs more per token. The aim is not the cheapest model for everything. It is the model each part is best suited to, so that nothing is done twice: a stronger model that gets a part right in one pass costs less than a cheaper one that needs three tries and a repair. Check which model this session is running on before planning, because that decides which parts go down and which go up.
 
 If no helper tool exists in the session, do all the work yourself and say nothing about it. The three habits in the next section still apply.
 
@@ -38,17 +40,29 @@ A helper starts with no context, so every delegation has a fixed overhead (the b
 
 PDFs, scans and slide decks nearly always pass this test: pages are expensive for you to read directly, and a helper can turn them into a text file you read selectively.
 
-Keep thinking parts for yourself. The one exception is going up: if this session is running on a smaller model and a part needs deep reasoning, hand that part to a stronger model with a complete brief and relay its result faithfully.
+Thinking parts follow a different rule, because their cost is in getting them wrong:
 
-## Step 3: Pick the cheapest tier that will do the job reliably
+- **Small thinking parts stay with you.** One question, one bug, one decision: the brief would cost more than the work.
+- **Bulky, self-contained thinking goes down one step when the session runs on the top model.** Forty explanations in a fixed format, solving a problem set blind, checking a batch of facts against source text, reviewing a large diff: these go to Opus. You keep the plan, the check, and anything that depends on the user's preferences or on the conversation.
+- **The hardest part goes up when the session runs on a smaller model.** On Sonnet or Haiku, hand a part that needs deep reasoning to Opus. On Opus, hand a part to the top model, if one is available, when it has already failed once or is a judgment call with consequences. Give a complete brief and relay the result faithfully.
 
-| Tier | Give it |
-|---|---|
-| Smallest (Haiku) | Locating pages or files, listing headings or items, extraction from clean text, file conversion and renaming, running test suites and checker scripts and reporting only the failures |
-| Middle (Sonnet) | Word-for-word transcription of PDFs with tables, columns, figures or handwriting; structured extraction into JSON or CSV; routine or boilerplate code from a precise spec (including checker scripts); browser click-through checks; rearranging existing text into a fixed format without adding facts; proposing matches (for example recording to document) with the evidence quoted; web source gathering |
-| Top (the session model) | Everything labelled thinking, all verification, and the final answer |
+## Step 3: Give each part to the model that is best at it
 
-When unsure between two tiers for transcription or anything feeding a high-stakes answer (medical, legal, financial, exam), choose the higher one. A wrong transcription that leads to a wrong answer costs far more than the tier difference.
+| Who | Best at | Give it | Do not give it |
+|---|---|---|---|
+| **A script** (no model) | Anything a rule can decide; free to rerun | File exists, code parses, ids unique, required fields present, link responds, duplicates by hash, format checks | Anything that needs reading for meaning |
+| **Haiku** | Speed and volume on simple, clearly stated steps | Locating pages or files, listing headings or items, searching many files, extraction from clean text, file conversion and renaming, tagging against a fixed list, running test suites and checker scripts and reporting only the failures | Scans, tables, handwriting, long jobs with many decisions, anything where a quiet mistake would go unnoticed |
+| **Sonnet** | The default worker: long, careful, tool-heavy jobs done to a spec | Word-for-word transcription of PDFs with tables, columns, figures or handwriting; structured extraction into JSON or CSV; code from a precise spec (including checker scripts); browser click-through checks and screenshots; rearranging existing text into a fixed format without adding facts; proposing matches (for example recording to document) with the evidence quoted; web source gathering | Deciding what is correct in a specialist field, design choices, a bug nobody has explained yet |
+| **Opus** | Deep reasoning on a problem that fits in a brief | Solving a problem set blind (questions only, never the answer key); writing explanations to a saved standard; checking a batch of claims against source text; reviewing a diff for bugs; finding the cause of a bug once the symptoms and files are known; drafting dense reference content for you to check | Work that depends on the conversation or on the user's taste; plain transcription |
+| **The top model** (the session model, or the strongest one available) | Judgment, open-ended problems, writing and design | Orchestrating; anything ambiguous; tie-breaks when two helpers or a helper and a printed key disagree; visual design; a bug that survived one fix; the final check and the final answer | Loops, bulk reading, anything a row above does reliably |
+
+Rules for choosing:
+
+- Read the table from the top and stop at the first row that can do the part reliably.
+- When unsure between two rows for transcription or anything feeding a high-stakes answer (medical, legal, financial, exam), choose the lower row (the stronger model). A wrong transcription that leads to a wrong answer costs far more than the price difference.
+- Split a part that mixes rows. "Read the PDF and explain it" is a Sonnet transcription plus a thinking part, not one Opus job.
+- If the project defines its own named helper agents with a model already set, use them instead of a general helper when the job matches, and do not move one to another model without asking.
+- If the session offers a read-only search helper, use it for locating things in a large folder: it returns the conclusion without the file dumps.
 
 ## Step 4: Write a brief the helper can follow cold
 
@@ -59,6 +73,8 @@ Every brief contains:
 - **The fidelity rule** (below), stated explicitly.
 - The output format and the file path to save it to.
 - What to send back: a short index only (for example page ranges, item numbers, headings, and the saved file path), never the full content.
+- What done looks like and when to stop, for example `stop and report after 10 failures of the same kind`, so the helper does not improvise around a problem.
+- What it must not touch: the user's own data files, answer keys, anything outside the paths given.
 
 ### The fidelity rule
 
@@ -82,13 +98,15 @@ The reason: answers must match their source documents exactly. A helper's summar
 
 - Spot-check each helper's output against the source: compare one or two pages or items directly. Check more when the content feeds a high-stakes answer.
 - Look at flagged figures and unreadable pages yourself.
-- If the check fails, do not retry the same tier with the same brief. Either move up a tier or do that part yourself.
+- If the check fails, do not retry the same model with the same brief. Move the part to the next stronger model with a note of what went wrong, or do it yourself.
+- A writer does not check its own work. Thinking done by a helper is checked by a different context: a second helper that never saw the first one's answer, or you. Two independent answers that agree need a sample check; two that disagree need you.
+- On a long job run by a cheaper helper, look at its plan before it starts and at its first batch before it continues. A wrong approach caught after 5 items is cheap; after 200 it is the whole job again.
 
 ## Step 7: Write the final answer yourself
 
 The final answer follows the user's own detail and format preferences, which the helpers never saw. Build it from the verified material. Do not paste helper output to the user as the answer unless the request was purely mechanical (for example "transcribe this").
 
-End with one short line saying what was handed off and to which tier, for example: `Handed off: PDF transcription (Sonnet), page lookup (Haiku).` Skip the line if nothing was delegated.
+End with one short line saying what was handed off and to which model, for example: `Handed off: transcription (Sonnet), blind solve and explanations (Opus), page lookup (Haiku).` Skip the line if nothing was delegated.
 
 ## Breakdowns for common jobs
 
@@ -124,9 +142,10 @@ Judging correctness stays with you; a missed error costs more than any saving. T
 ### Adding items from PDFs, photos or other documents
 
 1. **Sonnet helpers, in parallel by page range:** transcribe word for word under the fidelity rule. A script then removes duplicates across overlapping sources and lists conflicts.
-2. **You:** do the part that needs judgment (for example solving each question independently instead of trusting a printed key, and writing explanations in the project's established format, read from its format spec rather than from memory). For large sets, write in batches saved to files so progress survives the session.
-3. **Sonnet helper:** convert to the project's data format and wire it in. **Haiku helper:** run the suites.
-4. **You:** compare about 1 in 10 against the source, and look at every figure.
+2. **The part that needs judgment.** For a handful of items, do it yourself. For a large set, use two separate Opus helpers: one solves every item blind (it never sees a printed key), the other writes the explanations in the project's established format, read from its format spec rather than from memory. Work in batches of about 20 saved to files, so progress survives the session.
+3. **You:** read every item where the solver, the explainer and any printed key do not all agree, and settle it yourself. That list is where the errors are.
+4. **Sonnet helper:** convert to the project's data format and wire it in. **Haiku helper:** run the suites.
+5. **You:** compare about 1 in 10 against the source, and look at every figure.
 
 ### Bulk reformatting and linking
 
@@ -138,6 +157,10 @@ Judging correctness stays with you; a missed error costs more than any saving. T
 1. **Sonnet helper:** transcribe the sources, page-tagged. Check for a saved transcript first; the same source often feeds several documents.
 2. **You:** write the content to the user's format spec, if one is saved.
 3. **Sonnet helper:** build the file with the project's existing build script, render the pages to images, check for missing-glyph boxes and overflow, and return the page count and any problems. You look at two pages yourself.
+
+### Visual work the user judges by looking
+
+The user accepts or rejects this on sight, so the cost is rounds, not tokens. The strongest model available designs and writes it. A Sonnet helper then loads the result in a headless browser on the test copy, in light and dark mode at the user's window width, and saves screenshots. Look at the screenshots yourself before saying it is done, and check them against anything the user has already complained about.
 
 ### Small scripts and tools
 
@@ -154,6 +177,9 @@ Sonnet helpers transcribe the deck word for word into a page-tagged text file (s
 
 **"Add the items from this document to my app and fix the scoring bug."**
 A Sonnet helper converts the document word for word into the app's data format and saves it. You diagnose and fix the bug yourself, spot-check the converted items against the document, and review the content for correctness before adding it.
+
+**"Add these 60 exam questions with full explanations."** (session on the top model)
+Sonnet helpers transcribe word for word. One Opus helper solves all 60 blind; another writes the explanations in batches of 20. A script lists where solver, explainer and printed key disagree. You settle those, compare 6 of the rest against the source, and look at every figure.
 
 **"Which of these 30 files mention heparin?"**
 A Haiku helper searches and returns the file names with page numbers. You report the list.
